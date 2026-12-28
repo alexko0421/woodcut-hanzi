@@ -1,0 +1,172 @@
+<!doctype html><meta charset="utf-8"><style>body{margin:0}svg{display:block}</style><body><script>
+// knife-cut lettering: draw a glyph, vary its weight, trace it, keep only the corners that matter
+function rnd(seed){let a=seed>>>0;return()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function field(n,cells,seed){const r=rnd(seed),k=cells+2,g=Float32Array.from({length:k*k},()=>r()*2-1),o=new Float32Array(n*n),s=t=>t*t*(3-2*t);
+  for(let y=0;y<n;y++){const v=y/n*cells,j=v|0,fy=s(v-j);for(let x=0;x<n;x++){const u=x/n*cells,i=u|0,fx=s(u-i),a=g[j*k+i],b=g[j*k+i+1],c=g[(j+1)*k+i],d=g[(j+1)*k+i+1];o[y*n+x]=(a+(b-a)*fx)*(1-fy)+(c+(d-c)*fx)*fy}}return o}
+function cut(ch,css,weight,o){ // -> {d, l,r,t,b} in em units*1000, origin at box centre
+  const N=640,S=460,c=document.createElement("canvas");c.width=c.height=N;const q=c.getContext("2d",{willReadFrequently:true});
+  q.font=`${weight||400} ${S}px ${css}`;q.textAlign="center";q.textBaseline="middle";q.lineJoin="miter";q.fillStyle=q.strokeStyle="#000";
+  q.translate(N/2,N/2);q.scale(o.sx||1,o.sy||1);const draw=f=>{q.save();q.setTransform(1,0,0,1,0,0);q.clearRect(0,0,N,N);q.restore();q.fillText(ch,0,0);if(f>0)for(let a=0;a<24;a++){const t=a*Math.PI/12;q.save();q.setTransform(q.getTransform().translate(0,0));q.fillText(ch,Math.cos(t)*f*S*.5,Math.sin(t)*f*S*.5*(o.level??1));q.restore()}};
+  const full=()=>{const a=q.getImageData(0,0,N,N).data;let n=0,x0=N,x1=0,y0=N,y1=0;for(let i=3;i<a.length;i+=4)if(a[i]>127){n++;const p=i>>2,x=p%N,y=p/N|0;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}return n/((x1-x0+1)*(y1-y0+1))};
+  let lo=0,hi=o.fat;draw(hi);if(full()>o.full){for(let i=0;i<6;i++){const m=(lo+hi)/2;draw(m);full()>o.full?hi=m:lo=m}draw(lo);hi=lo}const crowd=o.fat?1-hi/o.fat:0;
+  const b=document.createElement("canvas");b.width=b.height=N;const p=b.getContext("2d",{willReadFrequently:true});p.filter=`blur(${o.blur*S*(1-.6*crowd)}px)`;p.drawImage(c,0,0);
+  const A0=p.getImageData(0,0,N,N).data,bx=field(N,3,o.seed+51),by=field(N,3,o.seed+52),A=new Uint8ClampedArray(N*N*4),amp=(o.bend||0)*S;
+  for(let y=0;y<N;y++)for(let x=0;x<N;x++){const i=y*N+x,X=Math.max(0,Math.min(N-1,x+amp*bx[i]|0)),Y=Math.max(0,Math.min(N-1,y+amp*by[i]|0));A[i*4+3]=A0[(Y*N+X)*4+3]}
+  const big=field(N,5,o.seed),mid=field(N,16,o.seed+9),dry=field(N,4,o.seed+21),fine=field(N,75,o.seed+33),v=new Float32Array(N*N);
+  for(let i=0;i<N*N;i++)v[i]=A[i*4+3]/255-.5+(1-.5*crowd)*(o.vary*big[i]+o.rough*mid[i]);
+  // dry brush: a few flecks where the ink ran out
+  if(o.dry)for(let y=1;y<N;y++)for(let x=0;x<N;x++){const i=y*N+x;if(dry[i]>.45&&v[i]>0&&fine[i]>1-o.dry)v[i]=-.2}
+  // marching squares, joined into loops
+  const E=new Map(),P=new Map(),at=(x,y)=>v[y*N+x],key=(x,y,h)=>(y*N+x)*2+h;
+  const pt=(x,y,h)=>{const k=key(x,y,h);if(!P.has(k)){const a=at(x,y),b=h?at(x,y+1):at(x+1,y),t=a/(a-b);P.set(k,h?[x,y+t]:[x+t,y])}return k};
+  for(let y=1;y<N-2;y++)for(let x=1;x<N-2;x++){const a=at(x,y)>0,b=at(x+1,y)>0,c=at(x+1,y+1)>0,d=at(x,y+1)>0,m=a|b<<1|c<<2|d<<3;if(!m||m==15)continue;
+    const T=()=>pt(x,y,0),R=()=>pt(x+1,y,1),B=()=>pt(x,y+1,0),L=()=>pt(x,y,1),e=(f,t)=>E.set(f,t);
+    ({1:()=>e(L(),T()),2:()=>e(T(),R()),3:()=>e(L(),R()),4:()=>e(R(),B()),5:()=>{e(L(),T());e(R(),B())},6:()=>e(T(),B()),7:()=>e(L(),B()),8:()=>e(B(),L()),9:()=>e(B(),T()),10:()=>{e(T(),R());e(B(),L())},11:()=>e(B(),R()),12:()=>e(R(),L()),13:()=>e(R(),T()),14:()=>e(T(),L())})[m]()}
+  const loops=[];while(E.size){const s=E.keys().next().value,l=[];let k=s;while(E.has(k)){l.push(P.get(k));const n=E.get(k);E.delete(k);k=n}if(l.length>14)loops.push(l)}
+  const eps=o.facet*S*(1-.45*crowd),dp=l=>{const keep=new Uint8Array(l.length);keep[0]=keep[l.length-1]=1;const st=[[0,l.length-1]];while(st.length){const[i,j]=st.pop(),[x1,y1]=l[i],[x2,y2]=l[j],L=Math.hypot(x2-x1,y2-y1)||1e-6;let m=0,w=0;for(let k=i+1;k<j;k++){const D=L<1?Math.hypot(l[k][0]-x1,l[k][1]-y1):Math.abs((x2-x1)*(y1-l[k][1])-(x1-l[k][0])*(y2-y1))/L;if(D>m){m=D;w=k}}if(m>eps){keep[w]=1;st.push([i,w],[w,j])}}return l.filter((_,i)=>keep[i])};
+  let d="",X=[1e9,-1e9,1e9,-1e9];const f=t=>((t-N/2)/S*1000).toFixed(1);
+  for(const l of loops){let far=0,fi=0;l.forEach((q,i)=>{const D=Math.hypot(q[0]-l[0][0],q[1]-l[0][1]);if(D>far){far=D;fi=i}});const z=[...dp(l.slice(0,fi+1)),...dp([...l.slice(fi),l[0]]).slice(1,-1)];if(z.length<3)continue;
+    // corners stay sharp; only a hair is taken off each one
+    const r=o.round*S;z.forEach((q,i)=>{const a=z[(i+z.length-1)%z.length],b=z[(i+1)%z.length],to=(p)=>{const L=Math.hypot(p[0]-q[0],p[1]-q[1]),t=Math.min(.45,r/L);return[q[0]+(p[0]-q[0])*t,q[1]+(p[1]-q[1])*t]},s=to(a),e=to(b);d+=`${i?"L":"M"}${f(s[0])} ${f(s[1])}Q${f(q[0])} ${f(q[1])} ${f(e[0])} ${f(e[1])}`;X=[Math.min(X[0],q[0]),Math.max(X[1],q[0]),Math.min(X[2],q[1]),Math.max(X[3],q[1])]});d+="Z"}
+  const u=t=>(t-N/2)/S*1000;return{d,l:u(X[0]),r:u(X[1]),t:u(X[2]),b:u(X[3])}}
+</script><script>
+const S = /*SPEC*/null, W = 1080, H = 1440, NS = "http://www.w3.org/2000/svg";
+const FACE = {
+  tc: "'Libian TC'", sc: "'Libian SC'", body: {tc: "'Libian TC'", sc: "'Libian SC'"}, en: "'Baskerville'",
+};
+S.lines = S.lines.map(t => t.replace(/[，。、；：！？]+$/, ""));   // the line break already says it
+const svg = document.createElementNS(NS, "svg");
+svg.setAttribute("width", W); svg.setAttribute("height", H);
+svg.innerHTML = `<rect width="${W}" height="${H}" fill="${S.paper}"/>`;
+document.body.append(svg);
+const cv = document.createElement("canvas").getContext("2d");
+const ink = (ch, font, size) => { cv.font = `${font.weight || 400} ${size}px ${font.css}`; const m = cv.measureText(ch);
+  return {l: -m.actualBoundingBoxLeft, r: m.actualBoundingBoxRight, t: -m.actualBoundingBoxAscent, b: m.actualBoundingBoxDescent, adv: m.width}; };
+const g = (attrs = "") => { const e = document.createElementNS(NS, "g"); e.innerHTML = ""; svg.append(e); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
+const CUT = {big: {blur: .015, vary: .27, rough: .13, facet: .008, round: .003, fat: .07, level: .34, full: .5, dry: .24, bend: .035},
+  small: {blur: .013, vary: .3, rough: .16, facet: .011, round: .01, fat: .036, level: .4, full: .46, dry: 0, bend: .03}, en: {blur: .008, vary: .1, rough: .1, facet: .008, round: .004, fat: .014, full: .9, dry: 0}};
+CUT.dense = {blur: .006, vary: .12, rough: .08, facet: .006, round: .004, fat: .018, level: .5, full: .6, dry: 0, bend: .02};
+// a big character with this many strokes (聲) closes up at the normal weight: thin brush, no flecks, counters kept open
+CUT.tight = {...CUT.big, blur: .005, vary: .1, rough: .07, facet: .006, fat: .042, level: .3, full: .75, dry: 0, bend: .025};
+if (S.layout === "pair") CUT.small = {...CUT.small, fat: .02};   // plain characters a touch lighter, crowded ones a touch heavier: one even grey
+// strokes met by an average row times those met by an average column: 大 2, 跨 9.7, 聲 10.5, 隱 16
+const busy = (ch, font) => { const q = document.createElement("canvas"); q.width = q.height = 300; const x = q.getContext("2d"); x.font = `200px ${font.css}`; x.fillText(ch, 50, 220);
+  const d = x.getImageData(0, 0, 300, 300).data, on = (i, j) => d[(j * 300 + i) * 4 + 3] > 127, R = [], C = [];
+  for (let j = 0; j < 300; j++) { let r = 0, c = 0; for (let i = 1; i < 300; i++) { r += on(i, j) && !on(i - 1, j); c += on(j, i) && !on(j, i - 1); } if (r) R.push(r); if (c) C.push(c); }
+  const mean = a => a.reduce((p, q) => p + q, 0) / a.length; return mean(R) * mean(C); };
+const inked = (ch, font) => { const q = document.createElement("canvas"); q.width = q.height = 120; const x = q.getContext("2d"); x.font = `100px ${font.css}`; x.fillText(ch, 10, 95); const d = x.getImageData(0, 0, 120, 120).data; let n = 0; for (let i = 3; i < d.length; i += 4) n += d[i]; return n / 255 / 1e4; };
+let nth = 0;
+function glyph(p, ch, x, y, font, size, fill) {
+  if (ch.trim()) {
+    const k = ink(ch, font, size), dense = S.layout === "pair" && font !== en && inked(ch, font) > .18, c = cut(ch, font.css, 400, {...(font === en ? CUT.en : dense ? CUT.dense : CUT.small), seed: S.seed + nth++ * 7}), z = size / 1000;
+    p.insertAdjacentHTML("beforeend", `<path fill="${fill}" fill-rule="evenodd" transform="translate(${x + (k.l + k.r) / 2 - z * (c.l + c.r) / 2} ${y + (k.t + k.b) / 2 - z * (c.t + c.b) / 2}) scale(${z})" d="${c.d}"/>`); } }
+const big = {css: FACE[S.script]}, body = {css: FACE.body[S.script]}, en = {css: FACE.en};
+const PAUSE = 1.05, punct = "，。、；：！？";
+// one row of small text, centred on x, with letterspacing
+function row(p, text, cx, y, font, size, gap, fill) {
+  const cs = [...text], w = cs.map(c => ink(c, font, size).adv), total = w.reduce((a, b) => a + b, 0) + gap * (cs.length - 1);
+  let x = cx - total / 2; cs.forEach((c, i) => { glyph(p, c, x, y, font, size, fill); x += w[i] + gap; }); return total; }
+// one column of small text, top at y; commas sit top right and take half a step
+function column(p, text, cx, y, size, step, fill) {
+  for (const c of text) {
+    const k = ink(c, body, size);
+    if (punct.includes(c)) { glyph(p, c, cx + size * .28 - k.l, y - k.t + size * .16, body, size, fill); y += step * PAUSE; }
+    else { glyph(p, c, cx - (k.l + k.r) / 2, y + size * .86, body, size, fill); y += step; } }
+  return y; }
+const columnHeight = (t, step) => [...t].reduce((a, c) => a + (punct.includes(c) ? PAUSE : 1) * step, 0);
+// title glyphs are placed by their ink, not their box: brush faces sit off centre in the box
+// li titles: every character gets the same width and close to the same height, like one brush wrote them
+const shape = {};
+// how closed a character is (自, 國 near 1; 人, 不 near 0): closed ones look bigger, so in a couplet they are written smaller
+const closed = {};
+function shut(ch) {
+  if (ch in closed) return closed[ch];
+  const q = document.createElement("canvas"); q.width = q.height = 300; const x = q.getContext("2d"), k = ink(ch, big, 200); x.font = `200px ${big.css}`; x.fillText(ch, 50 - k.l, 50 - k.t);
+  const w = Math.round(k.r - k.l), h = Math.round(k.b - k.t), d = x.getImageData(50, 50, w, h).data, on = (i, j) => d[(j * w + i) * 4 + 3] > 127, m = Math.round(w * .14); let L = 0, R = 0;
+  for (let j = 0; j < h; j++) { let a = 0, b = 0; for (let i = 0; i < m; i++) { a |= on(i, j); b |= on(w - 1 - i, j); } L += a; R += b; }
+  return closed[ch] = Math.max(0, Math.min(1, (Math.min(L, R) / h - .35) / .4)); }
+function box(ch, size, id = ch) {
+  if (!shape[id]) { const k = ink(ch, big, 1000), lim = (v, a, b) => Math.max(a, Math.min(b, v)), w = k.r - k.l, h = k.b - k.t;
+    const o = S.layout === "pair" ? shut(ch) : 0;
+    shape[id] = cut(ch, big.css, 400, {...(S.layout === "pair" && busy(ch, big) > 10 ? CUT.tight : CUT.big), sx: lim(760 / w, .75, 1.1) * (1 - .1 * o), sy: lim(lim(h * 1.28, 775, 900) / h, .8, 1.6) * (1 - .2 * o), seed: S.seed + nth++ * 7}); }
+  const c = shape[id]; return {w: (c.r - c.l) * size / 1000, h: (c.b - c.t) * size / 1000}; }
+function title(p, ch, cx, cy, size, id = ch) {
+  const b = box(ch, size, id), c = shape[id], z = size / 1000;
+    p.insertAdjacentHTML("beforeend", `<path fill="${S.ink}" fill-rule="evenodd" transform="translate(${cx - z * (c.l + c.r) / 2} ${cy - z * (c.t + c.b) / 2}) scale(${z})" d="${c.d}"/>`);
+    return {l: cx - b.w / 2, r: cx + b.w / 2, t: cy - b.h / 2, b: cy + b.h / 2}; }
+const T = [...S.title], tg = g(), eg = g(), sg = g();
+const C = W / 2;
+// characters set by equal gaps between their ink, so a flat one and a tall one look evenly spaced
+function set(size, gap, down, chars = T, x = C, drop = 0) {
+  const id = i => chars[i] + (chars.indexOf(chars[i]) < i || chars !== T ? `${x}/${i}` : "");
+  const len = chars.map((c, i) => box(c, size, id(i))).map(q => down ? q.h : q.w);
+  let at = -(len.reduce((a, b) => a + b, 0) + gap * (chars.length - 1)) / 2;
+  return chars.map((c, i) => { const m = at + len[i] / 2; at += len[i] + gap; return down ? title(tg, c, x, m + drop, size, id(i)) : title(tg, c, x + m, 0, size, id(i)); }); }
+const span = b => ({l: Math.min(...b.map(q => q.l)), r: Math.max(...b.map(q => q.r)), t: Math.min(...b.map(q => q.t)), b: Math.max(...b.map(q => q.b))});
+function english(box, max, most) {
+  if (!S.english) return; const cs = [...S.english], nat = s => cs.reduce((a, c) => a + ink(c, en, s).adv, 0); let es = max;
+  while (nat(es) + (cs.length - 1) * es * .04 > box.r - box.l) es--;
+  row(eg, S.english, (box.l + box.r) / 2, box.t - 32, en, es, Math.min(most, (box.r - box.l - nat(es)) / (cs.length - 1)), S.ink); }
+if (S.layout === "across") {            // English, a row of large characters, one or two centred lines
+  const size = Math.min(236, 800 / T.length), b = set(size, size * .1, false), box = span(b);
+  english(box, 62, 9);
+  S.lines.forEach((t, i) => row(sg, t, C, box.b + 78 + i * 48, body, 33, 3, S.ink));
+} else if (S.layout === "hang") {       // English, one or two characters across, verse hanging under them
+  const b = set(T.length > 2 ? 190 : 222, 28, false), box = span(b);
+  english(box, 56, 3);
+  S.lines.forEach((t, i) => column(sg, t, C + 37 - i * 74, box.b + 42 + i * 104, 33, 42, S.ink));
+} else if (S.layout === "pair") {       // a couplet: two upright columns of the same size, right one first, the small lines after them
+  const [a, z] = S.title.split("，").map(t => [...t]), size = a.length > 4 ? 160 : 190, half = size * .515,
+    small = 41, step = 37.5;
+  const all = span([...set(size, 14, true, a, C + half), ...set(size, 14, true, z || [], C - half, size * .5)]), x = all.l - 62, [p, q] = S.lines, last = q || p;
+  const y = all.b - columnHeight(last, step);
+  if (q) column(sg, p, x, y - step * 2.5, small, step, S.ink);
+  column(sg, last, q ? x - 60 : x, y, small, step, S.ink);
+} else {                                // a column of large characters, a line on each side
+  // first line left and high, second line right, ending with the title
+  const b = set(204, 15, true), box = span(b), step = 38.5, small = 43, [p, q] = S.lines;
+  column(sg, p, box.l - 61, box.t + 13, small, step, S.ink);
+  if (q) column(sg, q, box.r + 59, box.b - columnHeight(q, step) + 2, small, step, S.ink);
+}
+{ // the whole block sits a little above the middle: the empty lower half is part of the picture
+  const all = [...svg.querySelectorAll("g")].map(e => e.getBBox()).filter(q => q.height), t = Math.min(...all.map(q => q.y)), b = Math.max(...all.map(q => q.y + q.height));
+  const l = Math.min(...all.map(q => q.x)), e = Math.max(...all.map(q => q.x + q.width)), dx = S.layout === "pair" ? C - (l + e) / 2 : 0;
+  const dy = H * .435 - (t + b) / 2; svg.querySelectorAll("g").forEach(e => { const o = document.createElementNS(NS, "g"); o.setAttribute("transform", `translate(${dx} ${dy})`); e.replaceWith(o); o.append(e); }); }
+if (S.source) row(g(), S.source, C, 1366, body, 21, 9, S.ink);
+// ---- age: the plain paper colour laid back over the ink wherever it has rubbed off; the paper itself never changes
+if (S.age) {
+  const w = W * 2, h = H * 2, amt = [0, .5, .8][S.age], hex = S.paper.match(/\w\w/g).map(q => parseInt(q, 16));
+  const noise = (seed, sx, sy = sx) => { const R = rnd(seed), G = Float32Array.from({length: 65536}, () => R() * 2 - 1), s = t => t * t * (3 - 2 * t);
+    return (x, y) => { x /= sx; y /= sy; const i = Math.floor(x), j = Math.floor(y), u = s(x - i), v = s(y - j), at = (a, b) => G[((b & 255) << 8) + (a & 255)];
+      return (at(i, j) * (1 - u) + at(i + 1, j) * u) * (1 - v) + (at(i, j + 1) * (1 - u) + at(i + 1, j + 1) * u) * v; }; };
+  const turn = (n, a) => { const c = Math.cos(a), d = Math.sin(a); return (x, y) => n(c * x - d * y + 9e3, d * x + c * y + 9e3); };   // off the grid, or the specks line up
+  const step = (a, b, x) => { x = Math.max(0, Math.min(1, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
+  const q = S.seed * 13, tooth = turn(noise(q, 3), .6), clump = turn(noise(q + 1, 8), 1.1), chip = turn(noise(q + 2, 21), .35), fine = turn(noise(q + 3, 1.6), .9), fibre = noise(q + 4, 60, 2.6), patch = turn(noise(q + 5, 70), .5);
+  const box = tg.getBoundingClientRect(), pad = 24, big = [box.left - pad, box.right + pad, box.top - pad, box.bottom + pad].map(v => v * 2);
+  const over = document.createElement("canvas"); over.width = w; over.height = h; over.style.cssText = `position:absolute;left:0;top:0;width:${W}px;height:${H}px`;
+  const ox = over.getContext("2d"), O = ox.createImageData(w, h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = (y * w + x) * 4, grain = .4 * tooth(x, y) + .34 * clump(x, y) + .26 * chip(x, y) + .14 * fine(x, y) + .1 * fibre(x, y);
+    // a little on every character, heavier and lighter within each one, never piled on one spot; the small lines keep more of their ink
+    const main = x > big[0] && x < big[1] && y > big[2] && y < big[3] ? 1 : .3, rub = .3 + .3 * patch(x, y), thr = .56 - amt * main * (.03 + .52 * rub);
+    O.data[i] = hex[0]; O.data[i + 1] = hex[1]; O.data[i + 2] = hex[2]; O.data[i + 3] = 255 * Math.min(1, .95 * step(thr, thr + .1, grain) + amt * main * (.03 + .16 * rub));
+  }
+  ox.putImageData(O, 0, 0); svg.after(over);
+}
+// ---- checks, read back by poster.py
+const bad = [], shot = (c, css) => { const q = document.createElement("canvas"); q.width = q.height = 60; const x = q.getContext("2d"); x.font = `44px ${css}`; x.fillText(c, 6, 46); return q.toDataURL(); };
+const lacks = (text, css) => [...text].filter(c => /\p{Extended_Pictographic}/u.test(c)
+  || c.trim() && shot(c, css + ",'PingFang HK'") !== shot(c, css + ",'Wawati TC','Wawati SC'")).join("");   // two fallbacks disagree only when the face lacks it
+for (const [what, text, css] of [["title", S.title, big.css], ["lines", S.lines.join(""), body.css], ["source", S.source, body.css]]) {
+  const m = lacks(text, css); if (m) bad.push(`${what}: ${css} has no ${m}`); }
+const most = {across: 4, hang: 3, down: 4}[S.layout];
+if (S.layout === "pair") { const h = S.title.split("，").map(t => [...t].length); if (h.length !== 2 || h[0] !== h[1] || h[0] < 2 || h[0] > 5) bad.push("pair takes two halves of 2 to 5 characters, equal in length, with one ， between them"); }
+else if (!T.length || T.length > most) bad.push(`title has ${T.length} characters; ${S.layout} takes 1 to ${most}`);
+if (!S.lines.length || S.lines.length > 2) bad.push("use one or two lines");
+S.lines.forEach(t => { const n = [...t].filter(c => !punct.includes(c)).length, max = S.layout === "across" ? 18 : 12; if (n > max) bad.push(`line too long (${n}, at most ${max}): ${t}`); });
+if (S.english && [...S.english].length > 22) bad.push("English longer than 22 letters: it shrinks to nothing");
+if (S.english && ["down", "pair"].includes(S.layout)) bad.push("no English beside an upright title");
+const low = Math.max(...[...svg.querySelectorAll(":scope > g > g")].map(e => e.getBoundingClientRect().bottom));
+if (low > 1250) bad.push("the block runs into the source line: shorten the title or the lines");
+document.body.insertAdjacentHTML("beforeend", `<pre id="report" hidden>${JSON.stringify(bad)}</pre>`);
+</script>

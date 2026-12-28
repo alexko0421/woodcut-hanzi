@@ -38,7 +38,7 @@ Papers: `night` (default), `sand`, `sage`, `moon`, `lotus`. Each has its own ink
 import sys
 sys.path.insert(0, "<this skill's folder>/scripts")
 from poster import make
-make("out.png", layout="pair", title="知人者智，自知者明", age=1,
+make("out.png", layout="pair", title="知人者智，自知者明",
      lines=["看懂別人，是聰明", "看懂自己，是清醒"], source="老子　道德經　第三十三章")
 ```
 
